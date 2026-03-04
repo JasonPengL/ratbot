@@ -34,7 +34,7 @@ class AnymalCFlatCfg( AnymalCRoughCfg ):
     class env( AnymalCRoughCfg.env ):
         num_observations = 48
   
-    class terrain( AnymalCRoughCfg.terrain ):
+    #class terrain( AnymalCRoughCfg.terrain ):
         mesh_type = 'plane'
         measure_heights = False
   

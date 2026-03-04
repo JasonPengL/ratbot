@@ -48,7 +48,10 @@ class A1RoughCfg( LeggedRobotCfg ):
             'RL_calf_joint': -1.5,    # [rad]
             'FR_calf_joint': -1.5,  # [rad]
             'RR_calf_joint': -1.5,    # [rad]
+
         }
+    class terrain( LeggedRobotCfg.terrain ):
+        mesh_type = 'plane'#'trimesh'
 
     class control( LeggedRobotCfg.control ):
         # PD Drive parameters:
@@ -66,7 +69,7 @@ class A1RoughCfg( LeggedRobotCfg ):
         foot_name = "foot"
         penalize_contacts_on = ["thigh", "calf"]
         terminate_after_contacts_on = ["base"]
-        self_collisions = 1 # 1 to disable, 0 to enable...bitwise filter
+        self_collisions = 1 # 1 to disable, 0 to enable...bitwise filter  1 a1
   
     class rewards( LeggedRobotCfg.rewards ):
         soft_dof_pos_limit = 0.9

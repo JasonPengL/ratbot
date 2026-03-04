@@ -48,6 +48,8 @@ from legged_gym.utils.math import quat_apply_yaw, wrap_to_pi, torch_rand_sqrt_fl
 from legged_gym.utils.helpers import class_to_dict
 from .legged_robot_config import LeggedRobotCfg
 
+
+from isaacgym.terrain_utils import *
 class LeggedRobot(BaseTask):
     def __init__(self, cfg: LeggedRobotCfg, sim_params, physics_engine, sim_device, headless):
         """ Parses the provided config file,
@@ -75,31 +77,40 @@ class LeggedRobot(BaseTask):
         self._init_buffers()
         self._prepare_reward_function()
         self.init_done = True
-
+        self.Ts=32*2
     def step(self, actions):
         """ Apply actions, simulate, call self.post_physics_step()
 
         Args:
             actions (torch.Tensor): Tensor of shape (num_envs, num_actions_per_env)
         """
+        
         clip_actions = self.cfg.normalization.clip_actions
-        self.actions = torch.clip(actions, -clip_actions, clip_actions).to(self.device)
+        self.actions = torch.clip(actions, -clip_actions, clip_actions).to(self.device)# 将输入input张量每个元素的值压缩到区间 [min,max]，并返回结果到一个新张量
+        # self.actions = torch.clip(actions, -1, 1).to(self.device)
+        # print(self.actions[1,:])
+        # self.actions*=0.05
         # step physics and render each frame
         self.render()
+        self._step_contact_targets()
+        # self.actions=self.tar_actions+self.actions
         for _ in range(self.cfg.control.decimation):
             self.torques = self._compute_torques(self.actions).view(self.torques.shape)
-            self.gym.set_dof_actuation_force_tensor(self.sim, gymtorch.unwrap_tensor(self.torques))
-            self.gym.simulate(self.sim)
+            # print(self.torques)
+            # print(self.torques[0])
+            self.gym.set_dof_actuation_force_tensor(self.sim, gymtorch.unwrap_tensor(self.torques))#施加扭矩
+            self.gym.simulate(self.sim)####仿真一个dt步长  5ms
             if self.device == 'cpu':
                 self.gym.fetch_results(self.sim, True)
             self.gym.refresh_dof_state_tensor(self.sim)
-        self.post_physics_step()
-
+        
+        self.post_physics_step()#######计算是否结束，观测值和奖励，
         # return clipped obs, clipped states (None), rewards, dones and infos
         clip_obs = self.cfg.normalization.clip_observations
         self.obs_buf = torch.clip(self.obs_buf, -clip_obs, clip_obs)
         if self.privileged_obs_buf is not None:
             self.privileged_obs_buf = torch.clip(self.privileged_obs_buf, -clip_obs, clip_obs)
+        #print(self.root_states[:, 2].unsqueeze(1))
         return self.obs_buf, self.privileged_obs_buf, self.rew_buf, self.reset_buf, self.extras
 
     def post_physics_step(self):
@@ -112,13 +123,22 @@ class LeggedRobot(BaseTask):
 
         self.episode_length_buf += 1
         self.common_step_counter += 1
-
+        a=0.4#####速度太小加滤波处理
         # prepare quantities
         self.base_quat[:] = self.root_states[:, 3:7]
-        self.base_lin_vel[:] = quat_rotate_inverse(self.base_quat, self.root_states[:, 7:10])
+        self.pre_base_line_vel=self.base_lin_vel
+        self.pre_base_ang_vel=self.base_ang_vel
+        self.base_lin_vel[:] = quat_rotate_inverse(self.base_quat, self.root_states[:, 7:10])#四元数逆时针旋转
+        self.base_lin_vel=self.base_lin_vel*a+(1-a)*self.pre_base_line_vel
         self.base_ang_vel[:] = quat_rotate_inverse(self.base_quat, self.root_states[:, 10:13])
+        self.base_ang_vel=self.base_ang_vel*a+(1-a)*self.pre_base_ang_vel
         self.projected_gravity[:] = quat_rotate_inverse(self.base_quat, self.gravity_vec)
-
+        ############################步态添加
+        self.foot_velocities = self.rigid_body_state.view(self.num_envs, self.num_bodies, 13
+                                                          )[:, self.feet_indices, 7:10]
+        self.foot_positions = self.rigid_body_state.view(self.num_envs, self.num_bodies, 13)[:, self.feet_indices,
+                              0:3]
+        ################################
         self._post_physics_step_callback()
 
         # compute observations, rewards, resets, ...
@@ -138,7 +158,7 @@ class LeggedRobot(BaseTask):
     def check_termination(self):
         """ Check if environments need to be reset
         """
-        self.reset_buf = torch.any(torch.norm(self.contact_forces[:, self.termination_contact_indices, :], dim=-1) > 1., dim=1)
+        self.reset_buf = torch.any(torch.norm(self.contact_forces[:, self.termination_contact_indices, :], dim=-1) > 0.1, dim=1)####原为1 ratbot太轻
         self.time_out_buf = self.episode_length_buf > self.max_episode_length # no terminal reward for time-outs
         self.reset_buf |= self.time_out_buf
 
@@ -162,7 +182,7 @@ class LeggedRobot(BaseTask):
             self.update_command_curriculum(env_ids)
         
         # reset robot states
-        self._reset_dofs(env_ids)
+        
         self._reset_root_states(env_ids)
 
         self._resample_commands(env_ids)
@@ -173,6 +193,14 @@ class LeggedRobot(BaseTask):
         self.feet_air_time[env_ids] = 0.
         self.episode_length_buf[env_ids] = 0
         self.reset_buf[env_ids] = 1
+
+        ##############步态添加
+        # self.gait_indices[env_ids.cpu().numpy()] = 0
+        self.gait_indices[env_ids.cpu().numpy()]=np.random.randint(0,self.Ts-1,(1,len(env_ids)))
+        self.reset_step_contact_targets()
+        ################3
+        self._reset_dofs(env_ids)
+        # self.desired_contact_states [env_ids,:]=1
         # fill extras
         self.extras["episode"] = {}
         for key in self.episode_sums.keys():
@@ -183,15 +211,225 @@ class LeggedRobot(BaseTask):
             self.extras["episode"]["terrain_level"] = torch.mean(self.terrain_levels.float())
         if self.cfg.commands.curriculum:
             self.extras["episode"]["max_command_x"] = self.command_ranges["lin_vel_x"][1]
+            self.extras["episode"]["rew_scales"] = self.reward_scales['mimic']
         # send timeout info to the algorithm
         if self.cfg.env.send_timeouts:
             self.extras["time_outs"] = self.time_out_buf
-    
+    ###############################步态添加
+    # def angle_gamma(self):
+    #     gamma=
+    def reset_step_contact_targets(self):
+
+        self.gait_indices=self.gait_indices
+        
+        # self.gait_indices=self.gait_indices + self.dt * frequencies
+        # print(self.gait_indices)
+        # print(self.dt * frequencies)
+        # foot_indices = [self.gait_indices,#FR
+        #                 self.gait_indices + phases,                  #FL
+        #                 self.gait_indices + offsets,                   #RR
+        #                 self.gait_indices + bounds]                   #RL
+        # print(foot_indices)
+        # self.commands[:,4]=0
+        # self.commands[:,0]=0.2
+        # self.commands[:,5]=60
+        reset_buf = np.where(self.gait_indices>=self.Ts)
+        self.gait_indices[reset_buf]=0
+        self.foot_states[:,0]=self.gait_indices
+        self.foot_states[:,1]=self.gait_indices+int(0.25*self.Ts)
+        self.foot_states[:,2]=self.gait_indices+int(0.5*self.Ts)
+        self.foot_states[:,3]=self.gait_indices+int(0.75*self.Ts)
+        self.foot_states=np.mod(self.foot_states,self.Ts)
+        self.desired_contact_states[:, 0] = torch.tensor(self.foot_states[:,0])>int(0.25*self.Ts)#smoothing_multiplier_FL
+        self.desired_contact_states[:, 1] = torch.tensor(self.foot_states[:,1])>int(0.25*self.Ts)#smoothing_multiplier_FR
+        self.desired_contact_states[:, 2] = torch.tensor(self.foot_states[:,2])>int(0.25*self.Ts)#smoothing_multiplier_RL
+        self.desired_contact_states[:, 3] = torch.tensor(self.foot_states[:,3])>int(0.25*self.Ts)#smoothing_multiplier_RR
+        sigma=8*torch.pi*torch.tensor(self.foot_states).to(self.device)/self.Ts
+        self.target_h=self.commands[:,4].unsqueeze(1)*(1-torch.cos(sigma))/2*(1-self.desired_contact_states)#+0.0055
+        # foot.x=r*(sigma-sin(sigma))/(2*3.1415926);
+        # r=v*Ts*0.02
+        r=self.commands[:,0].unsqueeze(1)*(self.Ts)
+        self.target_x=r*(sigma-torch.sin(sigma))/2/torch.pi*(1-self.desired_contact_states)#mm
+        # h*(1-cos(sigma))/2;
+        sigma=8*torch.pi*(torch.tensor(self.foot_states).to(self.device)-int(self.Ts*0.25))/(3*self.Ts)
+        # sigma=2*3.1415926*(t-Ts*0.25)/(3*Ts*0.25);
+        # foot.z=-h/4*(1-cos(sigma))/2;
+        self.target_h-=self.commands[:,4].unsqueeze(1)*0.25*(1-torch.cos(sigma))/2*self.desired_contact_states
+        self.target_h-=self.commands[:,5].unsqueeze(1)
+        # foot.x=r-r*(t-Ts*0.25)/(0.75*Ts);
+        self.target_x+=(r-r*(torch.tensor(self.foot_states).to(self.device)-int(self.Ts/4))/int(self.Ts*0.75))*self.desired_contact_states
+        # self.target_x-=20
+        # self.target_x[:,[0,1]]-=20
+        self.target_x[:,[2,3]]-=25
+        length_2=self.target_h.pow(2)+self.target_x.pow(2)
+        length=length_2.sqrt()
+
+        # print(length)
+        # gamma=acos((-z)/length(x,z));
+        gamma=torch.asin(self.target_x/length)
+        # alfa=acos((leg1_2+leg2_2-l*l)/(2*leg1*leg2));
+        alfa=torch.acos((3200-length_2)/3200)
+        # 3.1415926/2-angle_gamma(x,z)-angle_alfa(x,z)/2;
+        self.tar_actions[:,[0,2]]=torch.pi/2-gamma[:,[0,1]]-alfa[:,[0,1]]/2##################
+        self.tar_actions[:,[6,8]]=-torch.pi/2-gamma[:,[2,3]]+alfa[:,[2,3]]/2##################
+        self.tar_actions[:,[1,3]]=-torch.pi/2+alfa[:,[0,1]]
+        self.tar_actions[:,[7,9]]=torch.pi/2-alfa[:,[2,3]]
+        # print(self.tar_actions)
+    def _step_contact_targets(self):
+        frequencies = 1
+        phases = 1/8
+        offsets = 1/4
+        bounds = 3/8
+        durations = 0.25
+        # Ts=256
+        # self.gait_indices = torch.remainder(self.gait_indices + self.dt * frequencies, 1.0)###返回除法余数
+        # self.gait_indices=np.remainder(self.gait_indices + self.dt * frequencies,1)
+        self.gait_indices=self.gait_indices+1
+        
+        # self.gait_indices=self.gait_indices + self.dt * frequencies
+        # print(self.gait_indices)
+        # print(self.dt * frequencies)
+        # foot_indices = [self.gait_indices,#FR
+        #                 self.gait_indices + phases,                  #FL
+        #                 self.gait_indices + offsets,                   #RR
+        #                 self.gait_indices + bounds]                   #RL
+        # print(foot_indices)
+        # self.commands[:,4]=0
+        # self.commands[:,0]=0.2
+        # self.commands[:,5]=60
+        reset_buf = np.where(self.gait_indices>=self.Ts)
+        self.gait_indices[reset_buf]=0
+        self.foot_states[:,0]=self.gait_indices
+        self.foot_states[:,1]=self.gait_indices+int(0.25*self.Ts)
+        self.foot_states[:,2]=self.gait_indices+int(0.5*self.Ts)
+        self.foot_states[:,3]=self.gait_indices+int(0.75*self.Ts)
+        self.foot_states=np.mod(self.foot_states,self.Ts)
+        self.desired_contact_states[:, 0] = torch.tensor(self.foot_states[:,0])>int(0.25*self.Ts)#smoothing_multiplier_FL
+        self.desired_contact_states[:, 1] = torch.tensor(self.foot_states[:,1])>int(0.25*self.Ts)#smoothing_multiplier_FR
+        self.desired_contact_states[:, 2] = torch.tensor(self.foot_states[:,2])>int(0.25*self.Ts)#smoothing_multiplier_RL
+        self.desired_contact_states[:, 3] = torch.tensor(self.foot_states[:,3])>int(0.25*self.Ts)#smoothing_multiplier_RR
+        sigma=8*torch.pi*torch.tensor(self.foot_states).to(self.device)/self.Ts
+        self.target_h=self.commands[:,4].unsqueeze(1)*(1-torch.cos(sigma))/2*(1-self.desired_contact_states)#+0.0055
+        # foot.x=r*(sigma-sin(sigma))/(2*3.1415926);
+        # r=v*Ts*0.02
+        r=2*self.commands[:,0].unsqueeze(1)*(self.Ts)
+        self.target_x=r*(sigma-torch.sin(sigma))/2/torch.pi*(1-self.desired_contact_states)#mm
+        # h*(1-cos(sigma))/2;
+        sigma=8*torch.pi*(torch.tensor(self.foot_states).to(self.device)-int(self.Ts*0.25))/(3*self.Ts)
+        # sigma=2*3.1415926*(t-Ts*0.25)/(3*Ts*0.25);
+        # foot.z=-h/4*(1-cos(sigma))/2;
+        self.target_h-=self.commands[:,4].unsqueeze(1)*0.25*(1-torch.cos(sigma))/2*self.desired_contact_states
+        self.target_h-=self.commands[:,5].unsqueeze(1)
+        # foot.x=r-r*(t-Ts*0.25)/(0.75*Ts);
+        self.target_x+=(r-r*(torch.tensor(self.foot_states).to(self.device)-int(self.Ts/4))/int(self.Ts*0.75))*self.desired_contact_states
+        # self.target_x-=20
+        # self.target_x[:,[0,1]]-=20
+        # print(self.target_x[0])
+        self.target_x[:,[2,3]]-=25#45
+        length_2=self.target_h.pow(2)+self.target_x.pow(2)
+        length=length_2.sqrt()
+
+        # print(length)
+        # gamma=acos((-z)/length(x,z));
+        gamma=torch.asin(self.target_x/length)
+        # alfa=acos((leg1_2+leg2_2-l*l)/(2*leg1*leg2));
+        alfa=torch.acos((3200-length_2)/3200)
+        # 3.1415926/2-angle_gamma(x,z)-angle_alfa(x,z)/2;
+        self.tar_actions[:,[0,2]]=torch.pi/2-gamma[:,[0,1]]-alfa[:,[0,1]]/2##################
+        self.tar_actions[:,[6,8]]=-torch.pi/2-gamma[:,[2,3]]+alfa[:,[2,3]]/2##################
+        self.tar_actions[:,[1,3]]=-torch.pi/2+alfa[:,[0,1]]
+        self.tar_actions[:,[7,9]]=torch.pi/2-alfa[:,[2,3]]
+        # self.actions[:,1]
+        # self.actions[:,[1,2,5]]=0.4
+        # print(self.actions)
+        # print(self.actions[:,[1,2,5]])
+        # print(self.commands[:,5])
+        # print(self.target_h)
+        # self.gamma=torch.acos()
+        # print(self.target_x)
+        # print(target_height)
+        # print(self.desired_contact_states)
+        # print(self.foot_states)
+        # print(self.gait_indices)
+        # self.foot_indices=foot_indices+1
+        # self.foot_indices = torch.remainder(torch.cat([torch.tensor(np.expand_dims(foot_indices[i],0)) for i in range(4)], dim=1), 1.0)
+        
+        # for idxs in foot_indices:
+        #     stance_idxs = torch.remainder(idxs, 1) > durations
+        #     swing_idxs = torch.remainder(idxs, 1) < durations
+
+        #     idxs[stance_idxs] = torch.remainder(idxs[stance_idxs], 1) * (0.5 / durations)
+        #     idxs[swing_idxs] = 0.5 + (torch.remainder(idxs[swing_idxs], 1) - durations) * (
+        #                 0.5 / (1 - durations))
+
+        # # if self.cfg.commands.durations_warp_clock_inputs:
+        # # print(foot_indices)
+
+        # # self.clock_inputs[:, 0] = torch.sin(2 * np.pi * self.foot_indices[0])
+        # # self.clock_inputs[:, 1] = torch.sin(2 * np.pi * self.foot_indices[1])
+        # # self.clock_inputs[:, 2] = torch.sin(2 * np.pi * self.foot_indices[2])
+        # # self.clock_inputs[:, 3] = torch.sin(2 * np.pi * self.foot_indices[3])
+
+        # self.doubletime_clock_inputs[:, 0] = torch.sin(4 * np.pi * torch.remainder(torch.tensor(foot_indices[0]),1))
+        # self.doubletime_clock_inputs[:, 1] = torch.sin(4 * np.pi * torch.remainder(torch.tensor(foot_indices[1]),1))
+        # self.doubletime_clock_inputs[:, 2] = torch.sin(4 * np.pi * torch.remainder(torch.tensor(foot_indices[2]),1))
+        # self.doubletime_clock_inputs[:, 3] = torch.sin(4 * np.pi * torch.remainder(torch.tensor(foot_indices[3]),1))
+        # print(self.doubletime_clock_inputs)
+        # print(self.doubletime_clock_inputs)
+        # self.halftime_clock_inputs[:, 0] = torch.sin(np.pi * foot_indices[0])
+        # self.halftime_clock_inputs[:, 1] = torch.sin(np.pi * foot_indices[1])
+        # self.halftime_clock_inputs[:, 2] = torch.sin(np.pi * foot_indices[2])
+        # self.halftime_clock_inputs[:, 3] = torch.sin(np.pi * foot_indices[3])
+
+        # # von mises distribution
+        # kappa = self.cfg.rewards.kappa_gait_probs
+        # smoothing_cdf_start = torch.distributions.normal.Normal(0,
+        #                                                         kappa).cdf  # (x) + torch.distributions.normal.Normal(1, kappa).cdf(x)) / 2
+
+        # smoothing_multiplier_FL = (smoothing_cdf_start(torch.remainder(foot_indices[0], 1.0)) * (
+        #         1 - smoothing_cdf_start(torch.remainder(foot_indices[0], 1.0) - 0.5)) +
+        #                             smoothing_cdf_start(torch.remainder(foot_indices[0], 1.0) - 1) * (
+        #                                     1 - smoothing_cdf_start(
+        #                                 torch.remainder(foot_indices[0], 1.0) - 0.5 - 1)))
+        # smoothing_multiplier_FR = (smoothing_cdf_start(torch.remainder(foot_indices[1], 1.0)) * (
+        #         1 - smoothing_cdf_start(torch.remainder(foot_indices[1], 1.0) - 0.5)) +
+        #                             smoothing_cdf_start(torch.remainder(foot_indices[1], 1.0) - 1) * (
+        #                                     1 - smoothing_cdf_start(
+        #                                 torch.remainder(foot_indices[1], 1.0) - 0.5 - 1)))
+        # smoothing_multiplier_RL = (smoothing_cdf_start(torch.remainder(foot_indices[2], 1.0)) * (
+        #         1 - smoothing_cdf_start(torch.remainder(foot_indices[2], 1.0) - 0.5)) +
+        #                             smoothing_cdf_start(torch.remainder(foot_indices[2], 1.0) - 1) * (
+        #                                     1 - smoothing_cdf_start(
+        #                                 torch.remainder(foot_indices[2], 1.0) - 0.5 - 1)))
+        # smoothing_multiplier_RR = (smoothing_cdf_start(torch.remainder(foot_indices[3], 1.0)) * (
+        #         1 - smoothing_cdf_start(torch.remainder(foot_indices[3], 1.0) - 0.5)) +
+        #                             smoothing_cdf_start(torch.remainder(foot_indices[3], 1.0) - 1) * (
+        #                                     1 - smoothing_cdf_start(
+        #                                 torch.remainder(foot_indices[3], 1.0) - 0.5 - 1)))
+        # # print(foot_indices[0]>0.4)
+        # # print(smoothing_multiplier_FL)
+        # self.desired_contact_states[:, 0] = torch.remainder(torch.tensor(foot_indices[0]), 1.0)>durations#smoothing_multiplier_FL
+        # self.desired_contact_states[:, 1] = torch.remainder(torch.tensor(foot_indices[1]+phases), 1.0)>durations#smoothing_multiplier_FR
+        # self.desired_contact_states[:, 2] = torch.remainder(torch.tensor(foot_indices[2]+offsets), 1.0)>durations#smoothing_multiplier_RL
+        # self.desired_contact_states[:, 3] = torch.remainder(torch.tensor(foot_indices[3]+bounds), 1.0)>durations#smoothing_multiplier_RR
+        # print(self.desired_contact_states)
+    ##################################
+    # def path_cal(self):
+    #     # t=np.mod(self.gait_indices,self.Ts)
+    #     self.foot_states[:,0]=self.gait_indices
+    #     self.foot_states[:,0]=self.gait_indices+0.25*self.Ts
+    #     self.foot_states[:,0]=self.gait_indices+0.5*self.Ts
+    #     self.foot_states[:,0]=self.gait_indices+0.75*self.Ts
+
+
+
+
     def compute_reward(self):
         """ Compute rewards
             Calls each reward function which had a non-zero scale (processed in self._prepare_reward_function())
             adds each terms to the episode sums and to the total reward
         """
+        # print(self.reward_scales['mimic'])
         self.rew_buf[:] = 0.
         for i in range(len(self.reward_functions)):
             name = self.reward_names[i]
@@ -209,10 +447,16 @@ class LeggedRobot(BaseTask):
     def compute_observations(self):
         """ Computes observations
         """
+        # print(self.projected_gravity)
+        # print([self.commands[:,3:4]])
         self.obs_buf = torch.cat((  self.base_lin_vel * self.obs_scales.lin_vel,
                                     self.base_ang_vel  * self.obs_scales.ang_vel,
                                     self.projected_gravity,
-                                    self.commands[:, :3] * self.commands_scale,
+                                    self.commands[:, :3] * self.commands_scale[:3],#######################添加抬腿高度原本为【：，：3】 #########步态添加
+                                    self.commands[:,4:5],
+                                    self.commands[:,5:]*0.1,
+                                    torch.tensor(self.foot_states).to(self.device)/self.Ts,
+                                    # torch.tensor(self.gait_indices).to(self.device)/self.Ts,
                                     (self.dof_pos - self.default_dof_pos) * self.obs_scales.dof_pos,
                                     self.dof_vel * self.obs_scales.dof_vel,
                                     self.actions
@@ -234,6 +478,7 @@ class LeggedRobot(BaseTask):
         if mesh_type in ['heightfield', 'trimesh']:
             self.terrain = Terrain(self.cfg.terrain, self.num_envs)
         if mesh_type=='plane':
+            #self._create_terrain()
             self._create_ground_plane()
         elif mesh_type=='heightfield':
             self._create_heightfield()
@@ -324,11 +569,14 @@ class LeggedRobot(BaseTask):
         # 
         env_ids = (self.episode_length_buf % int(self.cfg.commands.resampling_time / self.dt)==0).nonzero(as_tuple=False).flatten()
         self._resample_commands(env_ids)
+        ################步态添加
+        # self._step_contact_targets()
+        ###################
         if self.cfg.commands.heading_command:
             forward = quat_apply(self.base_quat, self.forward_vec)
             heading = torch.atan2(forward[:, 1], forward[:, 0])
-            self.commands[:, 2] = torch.clip(0.5*wrap_to_pi(self.commands[:, 3] - heading), -1., 1.)
-
+            self.commands[:, 2] = torch.clip(0.5*wrap_to_pi(self.commands[:, 3] - heading), -0.5, 0.5)##############3
+   
         if self.cfg.terrain.measure_heights:
             self.measured_heights = self._get_heights()
         if self.cfg.domain_rand.push_robots and  (self.common_step_counter % self.cfg.domain_rand.push_interval == 0):
@@ -342,14 +590,20 @@ class LeggedRobot(BaseTask):
         """
         self.commands[env_ids, 0] = torch_rand_float(self.command_ranges["lin_vel_x"][0], self.command_ranges["lin_vel_x"][1], (len(env_ids), 1), device=self.device).squeeze(1)
         self.commands[env_ids, 1] = torch_rand_float(self.command_ranges["lin_vel_y"][0], self.command_ranges["lin_vel_y"][1], (len(env_ids), 1), device=self.device).squeeze(1)
-        if self.cfg.commands.heading_command:
+        # self.commands[env_ids, 0]=0.4
+        # self.commands[env_ids, 1]=0
+        if self.cfg.commands.heading_command:#heading angle航向角
             self.commands[env_ids, 3] = torch_rand_float(self.command_ranges["heading"][0], self.command_ranges["heading"][1], (len(env_ids), 1), device=self.device).squeeze(1)
         else:
             self.commands[env_ids, 2] = torch_rand_float(self.command_ranges["ang_vel_yaw"][0], self.command_ranges["ang_vel_yaw"][1], (len(env_ids), 1), device=self.device).squeeze(1)
-
+        # self.commands[env_ids, 3]=0
+        
         # set small commands to zero
-        self.commands[env_ids, :2] *= (torch.norm(self.commands[env_ids, :2], dim=1) > 0.2).unsqueeze(1)
-
+        self.commands[env_ids, :2] *= (torch.norm(self.commands[env_ids, :2], dim=1) > 0.01).unsqueeze(1)
+        #############步态添加
+        self.commands[env_ids, 4] = torch_rand_float(self.command_ranges["footswing_height_range"][0], self.command_ranges["footswing_height_range"][1], (len(env_ids), 1), device=self.device).squeeze(1)
+        ##################
+        self.commands[env_ids, 5] = torch_rand_float(self.command_ranges["body_height_range"][0], self.command_ranges["body_height_range"][1], (len(env_ids), 1), device=self.device).squeeze(1)
     def _compute_torques(self, actions):
         """ Compute torques from actions.
             Actions can be interpreted as position or velocity targets given to a PD controller, or directly as scaled torques.
@@ -366,12 +620,14 @@ class LeggedRobot(BaseTask):
         control_type = self.cfg.control.control_type
         if control_type=="P":
             torques = self.p_gains*(actions_scaled + self.default_dof_pos - self.dof_pos) - self.d_gains*self.dof_vel
+            # torques = self.p_gains*(actions_scaled  - self.dof_pos) - self.d_gains*self.dof_vel
         elif control_type=="V":
             torques = self.p_gains*(actions_scaled - self.dof_vel) - self.d_gains*(self.dof_vel - self.last_dof_vel)/self.sim_params.dt
         elif control_type=="T":
             torques = actions_scaled
         else:
             raise NameError(f"Unknown controller type: {control_type}")
+        
         return torch.clip(torques, -self.torque_limits, self.torque_limits)
 
     def _reset_dofs(self, env_ids):
@@ -382,9 +638,11 @@ class LeggedRobot(BaseTask):
         Args:
             env_ids (List[int]): Environemnt ids
         """
-        self.dof_pos[env_ids] = self.default_dof_pos * torch_rand_float(0.5, 1.5, (len(env_ids), self.num_dof), device=self.device)
+        self.dof_pos[env_ids]=self.tar_actions[env_ids]
+        # self.dof_pos[env_ids] = self.default_dof_pos * torch_rand_float(0.5, 1.5, (len(env_ids), self.num_dof), device=self.device)
+        
         self.dof_vel[env_ids] = 0.
-
+        # self.
         env_ids_int32 = env_ids.to(dtype=torch.int32)
         self.gym.set_dof_state_tensor_indexed(self.sim,
                                               gymtorch.unwrap_tensor(self.dof_state),
@@ -405,7 +663,7 @@ class LeggedRobot(BaseTask):
             self.root_states[env_ids] = self.base_init_state
             self.root_states[env_ids, :3] += self.env_origins[env_ids]
         # base velocities
-        self.root_states[env_ids, 7:13] = torch_rand_float(-0.5, 0.5, (len(env_ids), 6), device=self.device) # [7:10]: lin vel, [10:13]: ang vel
+        self.root_states[env_ids, 7:13] = torch_rand_float(-0.01, 0.01, (len(env_ids), 6), device=self.device) # [7:10]: lin vel, [10:13]: ang vel
         env_ids_int32 = env_ids.to(dtype=torch.int32)
         self.gym.set_actor_root_state_tensor_indexed(self.sim,
                                                      gymtorch.unwrap_tensor(self.root_states),
@@ -446,11 +704,18 @@ class LeggedRobot(BaseTask):
         Args:
             env_ids (List[int]): ids of environments being reset
         """
-        # If the tracking reward is above 80% of the maximum, increase the range of commands
-        if torch.mean(self.episode_sums["tracking_lin_vel"][env_ids]) / self.max_episode_length > 0.8 * self.reward_scales["tracking_lin_vel"]:
-            self.command_ranges["lin_vel_x"][0] = np.clip(self.command_ranges["lin_vel_x"][0] - 0.5, -self.cfg.commands.max_curriculum, 0.)
-            self.command_ranges["lin_vel_x"][1] = np.clip(self.command_ranges["lin_vel_x"][1] + 0.5, 0., self.cfg.commands.max_curriculum)
+        if torch.mean(self.episode_sums["mimic"][env_ids]) / self.max_episode_length > 0.1 * self.reward_scales["mimic"]:
+            self.reward_scales['mimic']*=0.8
+            # self.reward_scales['action_rate']*=1.2
+            # self.reward_scales['dof_acc']*=1.2
 
+            print(self.reward_scales['mimic'])
+        # If the tracking reward is above 80% of the maximum, increase the range of commands
+        # if torch.mean(self.episode_sums["tracking_lin_vel"][env_ids]) / self.max_episode_length > 0.8 * self.reward_scales["tracking_lin_vel"]:
+        #     # self.command_ranges["lin_vel_x"][0] = np.clip(self.command_ranges["lin_vel_x"][0] - 0.5, -self.cfg.commands.max_curriculum, 0.)
+        #     # self.command_ranges["lin_vel_x"][1] = np.clip(self.command_ranges["lin_vel_x"][1] + 0.5, 0., self.cfg.commands.max_curriculum)
+        #     self.reward_scales['mimic']*=0.8
+        
 
     def _get_noise_scale_vec(self, cfg):
         """ Sets a vector used to scale the noise added to the observations.
@@ -466,13 +731,20 @@ class LeggedRobot(BaseTask):
         self.add_noise = self.cfg.noise.add_noise
         noise_scales = self.cfg.noise.noise_scales
         noise_level = self.cfg.noise.noise_level
-        noise_vec[:3] = noise_scales.lin_vel * noise_level * self.obs_scales.lin_vel
-        noise_vec[3:6] = noise_scales.ang_vel * noise_level * self.obs_scales.ang_vel
-        noise_vec[6:9] = noise_scales.gravity * noise_level
-        noise_vec[9:12] = 0. # commands
-        noise_vec[12:24] = noise_scales.dof_pos * noise_level * self.obs_scales.dof_pos
-        noise_vec[24:36] = noise_scales.dof_vel * noise_level * self.obs_scales.dof_vel
-        noise_vec[36:48] = 0. # previous actions
+        # noise_vec[:3] = noise_scales.lin_vel * noise_level * self.obs_scales.lin_vel
+        # noise_vec[3:6] = noise_scales.ang_vel * noise_level * self.obs_scales.ang_vel
+        # noise_vec[6:9] = noise_scales.gravity * noise_level
+        # noise_vec[9:12] = 0. # commands
+        # noise_vec[12:24] = noise_scales.dof_pos * noise_level * self.obs_scales.dof_pos
+        # noise_vec[24:36] = noise_scales.dof_vel * noise_level * self.obs_scales.dof_vel
+        # noise_vec[36:48] = 0. # previous actions
+        noise_vec[:3] = noise_scales.ang_vel * noise_level * self.obs_scales.ang_vel
+        noise_vec[3:6] = noise_scales.gravity * noise_level
+        noise_vec[6:9] = 0.
+        noise_vec[9:21] = noise_scales.dof_pos * noise_level * self.obs_scales.dof_pos
+        noise_vec[21:33] = noise_scales.dof_vel * noise_level * self.obs_scales.dof_vel
+        noise_vec[33:45] = 0.
+        # noise_vec[36:48] = 0. # previous actions
         if self.cfg.terrain.measure_heights:
             noise_vec[48:235] = noise_scales.height_measurements* noise_level * self.obs_scales.height_measurements
         return noise_vec
@@ -482,22 +754,42 @@ class LeggedRobot(BaseTask):
         """ Initialize torch tensors which will contain simulation states and processed quantities
         """
         # get gym GPU state tensors
-        actor_root_state = self.gym.acquire_actor_root_state_tensor(self.sim)
-        dof_state_tensor = self.gym.acquire_dof_state_tensor(self.sim)
-        net_contact_forces = self.gym.acquire_net_contact_force_tensor(self.sim)
+        actor_root_state = self.gym.acquire_actor_root_state_tensor(self.sim)#
+        dof_state_tensor = self.gym.acquire_dof_state_tensor(self.sim)#张量描述符  在模拟开始前只需要获取张量并创建视图一次
+        net_contact_forces = self.gym.acquire_net_contact_force_tensor(self.sim)#更新张量只需调用对应的refresh函数
         self.gym.refresh_dof_state_tensor(self.sim)
         self.gym.refresh_actor_root_state_tensor(self.sim)
         self.gym.refresh_net_contact_force_tensor(self.sim)
 
         # create some wrapper tensors for different slices
-        self.root_states = gymtorch.wrap_tensor(actor_root_state)
-        self.dof_state = gymtorch.wrap_tensor(dof_state_tensor)
+        self.root_states = gymtorch.wrap_tensor(actor_root_state)#张量视图
+        self.dof_state = gymtorch.wrap_tensor(dof_state_tensor)#
         self.dof_pos = self.dof_state.view(self.num_envs, self.num_dof, 2)[..., 0]
         self.dof_vel = self.dof_state.view(self.num_envs, self.num_dof, 2)[..., 1]
         self.base_quat = self.root_states[:, 3:7]
 
         self.contact_forces = gymtorch.wrap_tensor(net_contact_forces).view(self.num_envs, -1, 3) # shape: num_envs, num_bodies, xyz axis
-
+        #######################步态添加
+        rigid_body_state = self.gym.acquire_rigid_body_state_tensor(self.sim)
+        self.rigid_body_state = gymtorch.wrap_tensor(rigid_body_state)[:self.num_envs * self.num_bodies, :]
+        self.foot_velocities = self.rigid_body_state.view(self.num_envs, self.num_bodies, 13)[:,
+                               self.feet_indices,
+                               7:10]
+        self.foot_positions = self.rigid_body_state.view(self.num_envs, self.num_bodies, 13)[:, self.feet_indices,
+                              0:3]
+        self.gait_indices=np.zeros(self.num_envs,dtype=int)
+        # self.gait_indices = torch.zeros(self.num_envs, dtype=torch.int16, device=self.device,
+        #                                 requires_grad=False)
+        self.clock_inputs = torch.zeros(self.num_envs, 4, dtype=torch.float, device=self.device,
+                                        requires_grad=False)
+        self.doubletime_clock_inputs = torch.zeros(self.num_envs, 4, dtype=torch.float, device=self.device,
+                                                   requires_grad=False)
+        self.halftime_clock_inputs = torch.zeros(self.num_envs, 4, dtype=torch.float, device=self.device,
+                                                 requires_grad=False)
+        self.desired_contact_states = torch.zeros(self.num_envs, 4, dtype=torch.float, device=self.device,
+                                                  requires_grad=False, )
+        self.foot_states=np.zeros((self.num_envs,4),dtype=int)
+        ############################
         # initialize some data used later on
         self.common_step_counter = 0
         self.extras = {}
@@ -508,14 +800,16 @@ class LeggedRobot(BaseTask):
         self.p_gains = torch.zeros(self.num_actions, dtype=torch.float, device=self.device, requires_grad=False)
         self.d_gains = torch.zeros(self.num_actions, dtype=torch.float, device=self.device, requires_grad=False)
         self.actions = torch.zeros(self.num_envs, self.num_actions, dtype=torch.float, device=self.device, requires_grad=False)
+        self.tar_actions = torch.zeros(self.num_envs, self.num_actions, dtype=torch.float, device=self.device, requires_grad=False)
         self.last_actions = torch.zeros(self.num_envs, self.num_actions, dtype=torch.float, device=self.device, requires_grad=False)
         self.last_dof_vel = torch.zeros_like(self.dof_vel)
         self.last_root_vel = torch.zeros_like(self.root_states[:, 7:13])
         self.commands = torch.zeros(self.num_envs, self.cfg.commands.num_commands, dtype=torch.float, device=self.device, requires_grad=False) # x vel, y vel, yaw vel, heading
-        self.commands_scale = torch.tensor([self.obs_scales.lin_vel, self.obs_scales.lin_vel, self.obs_scales.ang_vel], device=self.device, requires_grad=False,) # TODO change this
+        self.commands_scale = torch.tensor([self.obs_scales.lin_vel, self.obs_scales.lin_vel, self.obs_scales.ang_vel,self.obs_scales.footswing_height], device=self.device, requires_grad=False,) # TODO change this
         self.feet_air_time = torch.zeros(self.num_envs, self.feet_indices.shape[0], dtype=torch.float, device=self.device, requires_grad=False)
         self.last_contacts = torch.zeros(self.num_envs, len(self.feet_indices), dtype=torch.bool, device=self.device, requires_grad=False)
         self.base_lin_vel = quat_rotate_inverse(self.base_quat, self.root_states[:, 7:10])
+
         self.base_ang_vel = quat_rotate_inverse(self.base_quat, self.root_states[:, 10:13])
         self.projected_gravity = quat_rotate_inverse(self.base_quat, self.gravity_vec)
         if self.cfg.terrain.measure_heights:
@@ -569,31 +863,86 @@ class LeggedRobot(BaseTask):
     def _create_ground_plane(self):
         """ Adds a ground plane to the simulation, sets friction and restitution based on the cfg.
         """
+        num_terains = 1
+        terrain_width = 120.
+        terrain_length = 96.
+        horizontal_scale = 0.25  # [m]
+        vertical_scale = 0.005  # [m]
+        num_rows = int(terrain_width/horizontal_scale)
+        num_cols = int(terrain_length/horizontal_scale)
+        # heightfield = np.zeros((num_terains*num_rows, num_cols), dtype=np.int16)   #崎岖地形用
+        def new_sub_terrain(): return SubTerrain(width=num_rows, length=num_cols, vertical_scale=vertical_scale, horizontal_scale=horizontal_scale)
+
+
+        #heightfield[0:num_rows, :] = stairs_terrain(new_sub_terrain(), step_width=0.75, step_height=-0.5).height_field_raw#崎岖地形用
+        # heightfield[0:num_rows, :]=discrete_obstacles_terrain(new_sub_terrain(), max_height=0.13, min_size=1., max_size=10., num_rects=2000).height_field_raw#崎岖地形用
+        # vertices, triangles = convert_heightfield_to_trimesh(heightfield, horizontal_scale=horizontal_scale, vertical_scale=vertical_scale, slope_threshold=0.01)#崎岖地形用
+        # tm_params = gymapi.TriangleMeshParams()#崎岖地形用
+        ##tm_params.normal=gymapi.Vec3(0.0, 0.0, 1.0)
+        # tm_params.static_friction = self.cfg.terrain.static_friction#崎岖地形用
+        # tm_params.dynamic_friction = self.cfg.terrain.dynamic_friction#崎岖地形用
+        # tm_params.restitution = self.cfg.terrain.restitution#崎岖地形用
+        # tm_params.nb_vertices = vertices.shape[0]#崎岖地形用
+        # tm_params.nb_triangles = triangles.shape[0]#崎岖地形用
+        # tm_params.transform.p.x = -5.#崎岖地形用
+        # tm_params.transform.p.y = -5.#崎岖地形用
+        # self.gym.add_triangle_mesh(self.sim, vertices.flatten(), triangles.flatten(), tm_params)#崎岖地形用
+        
         plane_params = gymapi.PlaneParams()
         plane_params.normal = gymapi.Vec3(0.0, 0.0, 1.0)
         plane_params.static_friction = self.cfg.terrain.static_friction
         plane_params.dynamic_friction = self.cfg.terrain.dynamic_friction
         plane_params.restitution = self.cfg.terrain.restitution
         self.gym.add_ground(self.sim, plane_params)
-    
+    def _create_terrain(self):
+        num_terains = 1
+        terrain_width = 120.
+        terrain_length = 96.
+        horizontal_scale = 0.25  # [m]
+        vertical_scale = 0.005  # [m]
+        num_rows = int(terrain_width/horizontal_scale)
+        num_cols = int(terrain_length/horizontal_scale)
+        heightfield = np.zeros((num_terains*num_rows, num_cols), dtype=np.int16)   #崎岖地形用
+        def new_sub_terrain(): return SubTerrain(width=num_rows, length=num_cols, vertical_scale=vertical_scale, horizontal_scale=horizontal_scale)
+
+
+        # heightfield[0:num_rows, :] = stairs_terrain(new_sub_terrain(), step_width=0.75, step_height=-0.5).height_field_raw#崎岖地形用
+        heightfield[0:num_rows, :]=random_uniform_terrain(new_sub_terrain(), min_height=-0.05, max_height=0.05, step=0.01, downsampled_scale=0.5).height_field_raw#discrete_obstacles_terrain(new_sub_terrain(), max_height=0.03, min_size=1., max_size=2., num_rects=200000).height_field_raw#崎岖地形用
+        vertices, triangles = convert_heightfield_to_trimesh(heightfield, horizontal_scale=horizontal_scale, vertical_scale=vertical_scale, slope_threshold=0.01)#崎岖地形用
+        tm_params = gymapi.TriangleMeshParams()#崎岖地形用
+        #tm_params.normal=gymapi.Vec3(0.0, 0.0, 1.0)
+        tm_params.static_friction = self.cfg.terrain.static_friction#崎岖地形用
+        tm_params.dynamic_friction = self.cfg.terrain.dynamic_friction#崎岖地形用
+        tm_params.restitution = self.cfg.terrain.restitution#崎岖地形用
+        tm_params.nb_vertices = vertices.shape[0]#崎岖地形用
+        tm_params.nb_triangles = triangles.shape[0]#崎岖地形用
+        tm_params.transform.p.x = -5.#崎岖地形用
+        tm_params.transform.p.y = -5.#崎岖地形用
+        self.gym.add_triangle_mesh(self.sim, vertices.flatten(), triangles.flatten(), tm_params)#崎岖地形用
     def _create_heightfield(self):
         """ Adds a heightfield terrain to the simulation, sets parameters based on the cfg.
         """
-        hf_params = gymapi.HeightFieldParams()
-        hf_params.column_scale = self.terrain.cfg.horizontal_scale
-        hf_params.row_scale = self.terrain.cfg.horizontal_scale
-        hf_params.vertical_scale = self.terrain.cfg.vertical_scale
-        hf_params.nbRows = self.terrain.tot_cols
-        hf_params.nbColumns = self.terrain.tot_rows 
-        hf_params.transform.p.x = -self.terrain.cfg.border_size 
-        hf_params.transform.p.y = -self.terrain.cfg.border_size
-        hf_params.transform.p.z = 0.0
-        hf_params.static_friction = self.cfg.terrain.static_friction
-        hf_params.dynamic_friction = self.cfg.terrain.dynamic_friction
-        hf_params.restitution = self.cfg.terrain.restitution
+        
 
-        self.gym.add_heightfield(self.sim, self.terrain.heightsamples, hf_params)
-        self.height_samples = torch.tensor(self.terrain.heightsamples).view(self.terrain.tot_rows, self.terrain.tot_cols).to(self.device)
+
+
+        # hf_params = gymapi.HeightFieldParams()
+        # hf_params.column_scale = self.terrain.cfg.horizontal_scale
+        # hf_params.row_scale = self.terrain.cfg.horizontal_scale
+        # hf_params.vertical_scale = self.terrain.cfg.vertical_scale
+        # hf_params.nbRows = self.terrain.tot_cols
+        # hf_params.nbColumns = self.terrain.tot_rows 
+        # # hf_params.nbRows = self.terrain.tot_cols
+        # # hf_params.nbColumns = self.terrain.tot_rows 
+        # hf_params.transform.p.x = -self.terrain.cfg.border_size 
+        # hf_params.transform.p.y = -self.terrain.cfg.border_size
+        # hf_params.transform.p.z = 0.0
+        # hf_params.static_friction = self.cfg.terrain.static_friction
+        # hf_params.dynamic_friction = self.cfg.terrain.dynamic_friction
+        # hf_params.restitution = self.cfg.terrain.restitution
+
+        # self.gym.add_heightfield(self.sim, self.terrain.heightsamples, hf_params)
+        # self.height_samples = torch.tensor(self.terrain.heightsamples).view(self.terrain.tot_rows, self.terrain.tot_cols).to(self.device)
 
     def _create_trimesh(self):
         """ Adds a triangle mesh terrain to the simulation, sets parameters based on the cfg.
@@ -672,7 +1021,8 @@ class LeggedRobot(BaseTask):
             # create env instance
             env_handle = self.gym.create_env(self.sim, env_lower, env_upper, int(np.sqrt(self.num_envs)))
             pos = self.env_origins[i].clone()
-            pos[:2] += torch_rand_float(-1., 1., (2,1), device=self.device).squeeze(1)
+            pos[:2] += torch_rand_float(-0.5, 0.5, (2,1), device=self.device).squeeze(1)########修改2.1为3.1
+            #pos[2]=pos[2]+0.1#########################################################################
             start_pose.p = gymapi.Vec3(*pos)
                 
             rigid_shape_props = self._process_rigid_shape_props(rigid_shape_props_asset, i)
@@ -729,6 +1079,7 @@ class LeggedRobot(BaseTask):
         self.dt = self.cfg.control.decimation * self.sim_params.dt
         self.obs_scales = self.cfg.normalization.obs_scales
         self.reward_scales = class_to_dict(self.cfg.rewards.scales)
+        print(self.reward_scales['mimic'])
         self.command_ranges = class_to_dict(self.cfg.commands.ranges)
         if self.cfg.terrain.mesh_type not in ['heightfield', 'trimesh']:
             self.cfg.terrain.curriculum = False
@@ -819,6 +1170,7 @@ class LeggedRobot(BaseTask):
     
     def _reward_ang_vel_xy(self):
         # Penalize xy axes base angular velocity
+        
         return torch.sum(torch.square(self.base_ang_vel[:, :2]), dim=1)
     
     def _reward_orientation(self):
@@ -848,7 +1200,7 @@ class LeggedRobot(BaseTask):
     
     def _reward_collision(self):
         # Penalize collisions on selected bodies
-        return torch.sum(1.*(torch.norm(self.contact_forces[:, self.penalised_contact_indices, :], dim=-1) > 0.1), dim=1)
+        return torch.sum(1.*(torch.norm(self.contact_forces[:, self.penalised_contact_indices, :], dim=-1) > 0.5), dim=1)
     
     def _reward_termination(self):
         # Terminal reward / penalty
@@ -871,27 +1223,37 @@ class LeggedRobot(BaseTask):
 
     def _reward_tracking_lin_vel(self):
         # Tracking of linear velocity commands (xy axes)
+        # print("command")
+        # print(self.commands[:, :2])
+        # print(self.base_lin_vel[:,:2])
         lin_vel_error = torch.sum(torch.square(self.commands[:, :2] - self.base_lin_vel[:, :2]), dim=1)
+        # print(lin_vel_error[:])
         return torch.exp(-lin_vel_error/self.cfg.rewards.tracking_sigma)
     
     def _reward_tracking_ang_vel(self):
         # Tracking of angular velocity commands (yaw) 
         ang_vel_error = torch.square(self.commands[:, 2] - self.base_ang_vel[:, 2])
-        return torch.exp(-ang_vel_error/self.cfg.rewards.tracking_sigma)
+        return torch.exp(-ang_vel_error/self.cfg.rewards.tracking_sigma/20)#10
 
-    def _reward_feet_air_time(self):
+    def _reward_feet_air_time(self):#奖励摆动腿时间
         # Reward long steps
         # Need to filter the contacts because the contact reporting of PhysX is unreliable on meshes
-        contact = self.contact_forces[:, self.feet_indices, 2] > 1.
+        # print(self.contact_forces[1:5,self.feet_indices,2])
+        contact = self.contact_forces[:, self.feet_indices, 2] > 0.02#1.
         contact_filt = torch.logical_or(contact, self.last_contacts) 
         self.last_contacts = contact
         first_contact = (self.feet_air_time > 0.) * contact_filt
         self.feet_air_time += self.dt
-        rew_airTime = torch.sum((self.feet_air_time - 0.5) * first_contact, dim=1) # reward only on first contact with the ground
-        rew_airTime *= torch.norm(self.commands[:, :2], dim=1) > 0.1 #no reward for zero command
+        rew_airTime = torch.sum((self.feet_air_time - self.Ts*0.15*0.02) * first_contact, dim=1) # 0.1reward only on first contact with the ground
+        rew_airTime *= torch.norm(self.commands[:, :2], dim=1) > 0.01 #no reward for zero command
+        rew_airTime=rew_airTime/15
+        # rew_airTime*=(1-self.desired_contact_states)
         self.feet_air_time *= ~contact_filt
+        self.feet_air_time*=(1-self.desired_contact_states)###########根据目标高度修正
         return rew_airTime
-    
+    # def _reward_feet(self):
+    # def _reward_stand_feet(self):
+
     def _reward_stumble(self):
         # Penalize feet hitting vertical surfaces
         return torch.any(torch.norm(self.contact_forces[:, self.feet_indices, :2], dim=2) >\
@@ -899,8 +1261,64 @@ class LeggedRobot(BaseTask):
         
     def _reward_stand_still(self):
         # Penalize motion at zero commands
-        return torch.sum(torch.abs(self.dof_pos - self.default_dof_pos), dim=1) * (torch.norm(self.commands[:, :2], dim=1) < 0.1)
+        return torch.sum(torch.abs(self.dof_pos - self.default_dof_pos), dim=1) * (torch.norm(self.commands[:, :2], dim=1) < 0.01)
 
     def _reward_feet_contact_forces(self):
         # penalize high contact forces
         return torch.sum((torch.norm(self.contact_forces[:, self.feet_indices, :], dim=-1) -  self.cfg.rewards.max_contact_force).clip(min=0.), dim=1)
+
+
+
+    def _reward_tracking_contacts_shaped_vel(self):
+        foot_velocities = torch.norm(self.foot_velocities, dim=2).view(self.num_envs, -1)
+        desired_contact = self.desired_contact_states
+        # print(desired_contact[1])
+        reward = 0
+        # print(foot_velocities[1, :])
+        for i in range(4):
+            reward += - (desired_contact[:, i] * (
+                        1 - torch.exp(-1 * foot_velocities[:, i] ** 2 / self.cfg.rewards.gait_vel_sigma)))
+        return reward / 4
+    def _reward_tracking_contacts_shaped_force(self):
+        
+        foot_forces = torch.norm(self.contact_forces[:, self.feet_indices, :], dim=-1)
+        desired_contact = self.desired_contact_states
+        # print(foot_forces[1,1]) 0.2-0.5 
+        reward = 0
+        for i in range(4):#####惩罚摆动腿触地
+            reward += - (1-desired_contact[:, i]) * (
+                        1 - torch.exp(-1 * foot_forces[:, i] ** 2 / self.cfg.rewards.gait_force_sigma))
+        return reward
+    def _reward_feet_clearance_cmd_linear(self):
+        # phases = 1 - torch.abs(1.0 - torch.clip((self.foot_indices * 2.0) - 1.0, 0.0, 1.0) * 2.0)
+        foot_height = (self.foot_positions[:, :, 2]).view(self.num_envs, -1)# - reference_heights
+        # self.doubletime_clock_inputs[:, 0] = torch.sin(4 * np.pi * torch.tensor(self.foot_indices[0]))
+        # self.doubletime_clock_inputs[:, 1] = torch.sin(4 * np.pi * torch.tensor(self.foot_indices[1]))
+        # self.doubletime_clock_inputs[:, 2] = torch.sin(4 * np.pi * torch.tensor(self.foot_indices[2]))
+        # self.doubletime_clock_inputs[:, 3] = torch.sin(4 * np.pi * torch.tensor(self.foot_indices[3]))
+        # target_height = self.commands[:, 4].unsqueeze(1) * phases +0.0055#+ 0.02 # offset for foot radius 2cm
+        # for i in range(4):
+        sigma=8*torch.pi*torch.tensor(self.foot_states).to(self.device)/self.Ts
+        # print(sigma)
+        target_height=self.commands[:,4].unsqueeze(1)*(1-torch.cos(sigma))/2*(1-self.desired_contact_states)+0.0055
+
+        # target_height = self.commands[:, 4].unsqueeze(1) *self.doubletime_clock_inputs* (1 - self.desired_contact_states)+0.0055
+        # print(foot_height)
+        # print(self.doubletime_clock_inputs* (1 - self.desired_contact_states))
+        rew_foot_clearance = torch.square(target_height - foot_height) 
+        # print(target_height)
+        reward=1 - torch.exp(-torch.sum(rew_foot_clearance, dim=1)/0.00001)
+        # print(reward)
+        return reward
+        # print('tar')
+        # print(target_height[0])
+        # print(foot_height[0])
+        # return torch.sum(rew_foot_clearance, dim=1)
+    def _reward_mimic(self):
+        pos_err=torch.sum(torch.square(self.dof_pos-self.tar_actions),dim=1)
+        # print(pos_err)
+        return torch.exp(-1*pos_err/0.5)#0.8
+        # lin_vel_error = torch.sum(torch.square(self.commands[:, :2] - self.base_lin_vel[:, :2]), dim=1)
+        # # print(lin_vel_error[:])
+        # return torch.exp(-lin_vel_error/self.cfg.rewards.tracking_sigma)
+    

@@ -38,7 +38,9 @@ class AnymalBRoughCfg( AnymalCRoughCfg ):
     class rewards( AnymalCRoughCfg.rewards ):
         class scales ( AnymalCRoughCfg.rewards.scales ):
             pass
-
+	#class terrain( AnymalCRoughCfg.terrain ):
+    #	mesh_type = 'plane'
+	#	measure_heights = False
 class AnymalBRoughCfgPPO( AnymalCRoughCfgPPO ):
     class runner ( AnymalCRoughCfgPPO.runner):
         run_name = ''

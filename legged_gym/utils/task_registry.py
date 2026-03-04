@@ -46,7 +46,7 @@ class TaskRegistry():
         self.task_classes = {}
         self.env_cfgs = {}
         self.train_cfgs = {}
-    
+    #参数声明 声明name为字符串类型
     def register(self, name: str, task_class: VecEnv, env_cfg: LeggedRobotCfg, train_cfg: LeggedRobotCfgPPO):
         self.task_classes[name] = task_class
         self.env_cfgs[name] = env_cfg
@@ -142,16 +142,23 @@ class TaskRegistry():
             log_dir = None
         else:
             log_dir = os.path.join(log_root, datetime.now().strftime('%b%d_%H-%M-%S') + '_' + train_cfg.runner.run_name)
-        
+        # log_dir='/home/jdx/legged_gym/logs/rough_ratbot/Jul03_16-44-58_/model_10000.pt'
         train_cfg_dict = class_to_dict(train_cfg)
+        #train_cfg_dict='/home/jdx/legged_gym/logs/rough_ratbot/Jul03_16-44-58_/model_10000.pt'
         runner = OnPolicyRunner(env, train_cfg_dict, log_dir, device=args.rl_device)
         #save resume path before creating a new log_dir
         resume = train_cfg.runner.resume
+        # resume=True
+        # resume_path='/home/jdx/legged_gym/logs/rough_ratbot/Jul17_11-39-32_/model_1500.pt'
+        # print(f"Loading model from: {resume_path}")
+        # runner.load(resume_path)
         if resume:
             # load previously trained model
             resume_path = get_load_path(log_root, load_run=train_cfg.runner.load_run, checkpoint=train_cfg.runner.checkpoint)
+            # resume_path='/home/jdx/legged_gym/logs/rough_ratbot/Jul17_11-39-32_/model_1500.pt'
             print(f"Loading model from: {resume_path}")
             runner.load(resume_path)
+        # runner.load('/home/jdx/legged_gym/logs/rough_ratbot/Jul03_16-44-58_/model_10000.pt')
         return runner, train_cfg
 
 # make global task registry

@@ -1,0 +1,875 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This URDF was automatically created by SolidWorks to URDF Exporter! Originally created by Stephen Brawner (brawner@gmail.com) 
+     Commit Version: 1.6.0-1-g15f4949  Build Version: 1.6.7594.29634
+     For more information, please see http://wiki.ros.org/sw_urdf_exporter -->
+<robot 
+  name="tinymal_urdf">
+  <link name="base">
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry>
+        <box size="0.001 0.001 0.001"/>
+      </geometry>
+    </visual>
+  </link>
+  <joint
+    name="floating_base"
+    type="fixed">
+    <origin
+      xyz="0 0 0"
+      rpy="0 0 0" />
+    <parent
+      link="base" />
+    <child
+      link="trunk" />
+  </joint>
+
+  <link
+    name="trunk">
+    <inertial>
+      <origin
+        xyz="0.0 -0.0 0.0"
+        rpy="0 0 0" />
+      <mass
+        value="2.90184" />
+      <inertia ixx="0.016130741919" ixy="0.000593180607" ixz="7.324662e-06" iyy="0.036507810812" iyz="2.0969537e-05" izz="0.044693872053"/>
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/body.dae" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.43922 0.43922 0.43922 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/body.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="imu_joint" type="fixed">
+    <parent link="trunk"/>
+    <child link="imu_link"/>
+    <origin rpy="0 0 0" xyz="-0.0 -0.0 -0.0"/>
+  </joint>
+  <link name="imu_link">
+    <inertial>
+      <mass value="0.001"/>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0001"/>
+    </inertial>
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry>
+        <box size="0.001 0.001 0.001"/>
+      </geometry>
+      <material name="red"/>
+    </visual>
+    <!-- <collision>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry>
+        <box size=".001 .001 .001"/>
+      </geometry>
+    </collision> -->
+  </link>
+  <link
+    name="FR0_L">
+    <inertial>
+      <origin
+        xyz="0.027943832342053 0.00832649525469051 0.000584398657628039"
+        rpy="0 0 0" />
+      <mass
+        value="0.110704742846388" />
+      <inertia
+        ixx="4.87762933877664E-05"
+        ixy="-1.00829093436886E-05"
+        ixz="-2.6176547765478E-09"
+        iyy="6.06289095751981E-05"
+        iyz="1.98147201479972E-08"
+        izz="5.17068985113258E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/FR0_L.dae" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <!--<collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/FR0_L.dae" />
+      </geometry>
+    </collision>-->
+  </link>
+  <joint
+    name="FR0_joint"
+    type="revolute">
+    <origin
+      xyz="0.11489 -0.044977 -0.0028574"
+      rpy="0 0 0" />
+    <parent
+      link="trunk" />
+    <child
+      link="FR0_L" />
+    <axis
+      xyz="-1 0 0" />
+    <limit
+      lower="-0.5"
+      upper="0.5"
+      effort="10"
+      velocity="20" />
+  </joint>
+  <link
+    name="FR1_L">
+    <inertial>
+      <origin
+        xyz="0.0189739874498506 -0.0432357598516283 -4.744251125232E-05"
+        rpy="0 0 0" />
+      <mass
+        value="0.147036474487133" />
+      <inertia
+        ixx="0.00013348397169402"
+        ixy="-6.79547177349564E-08"
+        ixz="3.79953003151535E-09"
+        iyy="3.32840843182517E-05"
+        iyz="-2.44791628400315E-07"
+        izz="0.000107066687457313" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/FR1_L.dae" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/FR1_L.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FR1_joint"
+    type="revolute">
+    <origin
+      xyz="0.0383115600024334 -0.0337642967668792 0"
+      rpy="1.5707963267949 5.51214510165278E-05 -1.5707963267949" />
+    <parent
+      link="FR0_L" />
+    <child
+      link="FR1_L" />
+    <axis
+      xyz="-1 0 0" />
+    <limit
+      lower="-1.0471975512" upper="4.18879020479"
+      effort="10"
+      velocity="20" />
+  </joint>
+  <link
+    name="FR2_L">
+    <inertial>
+      <origin
+        xyz="0.0146858428297879 -0.0472680826838605 -0.0254952207151533"
+        rpy="0 0 0" />
+      <mass
+        value="0.0421898431392429" />
+      <inertia
+        ixx="2.11661090579848E-05"
+        ixy="1.64470520822004E-10"
+        ixz="-8.24121474300615E-09"
+        iyy="1.09020229118211E-05"
+        iyz="-3.1733785595061E-08"
+        izz="1.21999371494532E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/FR2_L.dae" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/FR2_L.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FR2_joint"
+    type="revolute">
+    <origin
+      xyz="0.0360000000000006 -0.119999835845388 -0.000198486976953509"
+      rpy="0 0 0" />
+    <parent
+      link="FR1_L" />
+    <child
+      link="FR2_L" />
+    <axis
+      xyz="1 0 0" />
+    <limit
+      upper="2.69653369433" lower="0.916297857297"
+      effort="10"
+      velocity="20" />
+  </joint>
+
+  <joint name="FR_foot_fixed" type="fixed" dont_collapse="true">
+    <origin rpy="0 0 0" xyz="0.011 -0.133 -0.042"/>
+    <parent link="FR2_L"/>
+    <child link="FR_foot"/>
+  </joint>
+  <link name="FR_foot">
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry>
+        <sphere radius="0.020"/>
+      </geometry>
+      <material name="orange"/>
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry>
+        <sphere radius="0.020"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="0.06"/>
+      <inertia ixx="9.6e-06" ixy="0.0" ixz="0.0" iyy="9.6e-06" iyz="0.0" izz="9.6e-06"/>
+    </inertial>
+  </link>
+
+<link
+    name="HR0_L">
+    <inertial>
+      <origin
+        xyz="-0.0279438323425746 0.00832661987085243 0.000582620418407971"
+        rpy="0 0 0" />
+      <mass
+        value="0.110704742835747" />
+      <inertia
+        ixx="4.87762933861525E-05"
+        ixy="-1.00829096709105E-05"
+        ixz="4.6431330784056E-10"
+        iyy="6.06289176330162E-05"
+        iyz="-1.79093255826975E-08"
+        izz="5.17068904496702E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/HR0_L.dae" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/HR0_L.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="HR0_joint"
+    type="revolute">
+    <origin
+      xyz="-0.11489 -0.045023 -0.0028574"
+      rpy="0 0 0" />
+    <parent
+      link="trunk" />
+    <child
+      link="HR0_L" />
+    <axis
+      xyz="-1 0 0" />
+    <limit
+      lower="-0.5"
+      upper="0.5"
+      effort="10"
+      velocity="20" />
+  </joint>
+  <link
+    name="HR1_L">
+    <inertial>
+      <origin
+        xyz="0.0189739874498506 -0.0428877166935782 -4.744251125232E-05"
+        rpy="0 0 0" />
+      <mass
+        value="0.134994511655029" />
+      <inertia
+        ixx="0.000129247551209668"
+        ixy="-6.79370425281536E-08"
+        ixz="4.10419225922536E-09"
+        iyy="3.26554427147054E-05"
+        iyz="1.35105238606369E-07"
+        izz="0.000102776923677865" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/HR1_L.dae" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/HR1_L.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="HR1_joint"
+    type="revolute">
+    <origin
+      xyz="-0.0383115600024335 -0.03376429639437 0"
+      rpy="1.5707963267949 -0.000158441354163366 -1.5707963267949" />
+    <parent
+      link="HR0_L" />
+    <child
+      link="HR1_L" />
+    <axis
+      xyz="1 0 0" />
+    <limit
+      lower="-1.0471975512" upper="4.18879020479"
+      effort="10"
+      velocity="20" />
+  </joint>
+  <link
+    name="HR2_L">
+    <inertial>
+      <origin
+        xyz="0.0146858428297879 -0.0472128920238322 0.0255972804981016"
+        rpy="0 0 0" />
+      <mass
+        value="0.0421898431347172" />
+      <inertia
+        ixx="2.11661089164193E-05"
+        ixy="1.8234770633507E-10"
+        ixz="-8.24118996562637E-09"
+        iyy="1.09021661737666E-05"
+        iyz="-3.45374996972634E-08"
+        izz="1.21997940407069E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/FL2_L.dae" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/FL2_L.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="HR2_joint"
+    type="revolute">
+    <origin
+      xyz="0.0360000000000003 -0.119999524059123 -0.000337972756783989"
+      rpy="0 0 0" />
+    <parent
+      link="HR1_L" />
+    <child
+      link="HR2_L" />
+    <axis
+      xyz="-1 0 0" />
+    <limit
+      upper="2.69653369433" lower="0.916297857297"
+      effort="10"
+      velocity="20" />
+  </joint>
+  
+  <joint name="HR_foot_fixed" type="fixed" dont_collapse="true">
+    <origin rpy="0 0 0" xyz="0.011 -0.133 0.042"/>
+    <parent link="HR2_L"/>
+    <child link="HR_foot"/>
+  </joint>
+  <link name="HR_foot">
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry>
+        <sphere radius="0.020"/>
+      </geometry>
+      <material name="orange"/>
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry>
+        <sphere radius="0.020"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="0.06"/>
+      <inertia ixx="9.6e-06" ixy="0.0" ixz="0.0" iyy="9.6e-06" iyz="0.0" izz="9.6e-06"/>
+    </inertial>
+  </link>
+  <link
+    name="HL0_L">
+    <inertial>
+      <origin
+        xyz="-0.0279438323425746 -0.00832661987085243 0.000582620418407971"
+        rpy="0 0 0" />
+      <mass
+        value="0.110704742835747" />
+      <inertia
+        ixx="4.87762933861525E-05"
+        ixy="-1.00829096709105E-05"
+        ixz="4.6431330784056E-10"
+        iyy="6.06289176330162E-05"
+        iyz="-1.79093255826975E-08"
+        izz="5.17068904496702E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/HL0_L.dae" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/HL0_L.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="HL0_joint"
+    type="revolute">
+    <origin
+      xyz="-0.11489 0.045023 -0.0028574"
+      rpy="0 0 0" />
+    <parent
+      link="trunk" />
+    <child
+      link="HL0_L" />
+    <axis
+      xyz="-1 0 0" />
+    <limit
+      lower="-0.5"
+      upper="0.5"
+      effort="10"
+      velocity="20" />
+  </joint>
+  <link
+    name="HL1_L">
+    <inertial>
+      <origin
+        xyz="0.0189739874498506 -0.0428877166935782 4.744251125232E-05"
+        rpy="0 0 0" />
+      <mass
+        value="0.134994511655029" />
+      <inertia
+        ixx="0.000129247551209668"
+        ixy="-6.79370425281536E-08"
+        ixz="4.10419225922536E-09"
+        iyy="3.26554427147054E-05"
+        iyz="1.35105238606369E-07"
+        izz="0.000102776923677865" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/HL1_L.dae" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/HL1_L.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="HL1_joint"
+    type="revolute">
+    <origin
+      xyz="-0.0383115600024335 0.03376429639437 0"
+      rpy="1.5707963267949 -0.000158441354163366 1.5707963267949" />
+    <parent
+      link="HL0_L" />
+    <child
+      link="HL1_L" />
+    <axis
+      xyz="-1 0 0" />
+    <limit
+      lower="-1.0471975512" upper="4.18879020479"
+      effort="10"
+      velocity="20" />
+  </joint>
+  <link
+    name="HL2_L">
+    <inertial>
+      <origin
+        xyz="0.0146858423400539 -0.0472128920238322 -0.0255972804981016"
+        rpy="0 0 0" />
+      <mass
+        value="0.0421898431347172" />
+      <inertia
+        ixx="2.11661089164193E-05"
+        ixy="1.8234770633507E-10"
+        ixz="-8.24118996562637E-09"
+        iyy="1.09021661737666E-05"
+        iyz="-3.45374996972634E-08"
+        izz="1.21997940407069E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/HL2_L.dae" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/HL2_L.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="HL2_joint"
+    type="revolute">
+    <origin
+      xyz="0.0360000000000003 -0.119999524059123 0.000337972756783989"
+      rpy="0 0 0" />
+    <parent
+      link="HL1_L" />
+    <child
+      link="HL2_L" />
+    <axis
+      xyz="1 0 0" />
+    <limit
+      upper="2.69653369433" lower="0.916297857297"
+      effort="10"
+      velocity="20" />
+  </joint>
+  
+  <joint name="HL_foot_fixed" type="fixed" dont_collapse="true">
+    <origin rpy="0 0 0" xyz="0.011 -0.133 -0.042"/>
+    <parent link="HL2_L"/>
+    <child link="HL_foot"/>
+  </joint>
+  <link name="HL_foot">
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry>
+        <sphere radius="0.020"/>
+      </geometry>
+      <material name="orange"/>
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry>
+        <sphere radius="0.020"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="0.06"/>
+      <inertia ixx="9.6e-06" ixy="0.0" ixz="0.0" iyy="9.6e-06" iyz="0.0" izz="9.6e-06"/>
+    </inertial>
+  </link>
+
+  <link
+    name="FL0_L">
+    <inertial>
+      <origin
+        xyz="0.027943832342053 -0.00832661987085243 0.000584398657628039"
+        rpy="0 0 0" />
+      <mass
+        value="0.110704742846388" />
+      <inertia
+        ixx="4.87762933877664E-05"
+        ixy="-1.00829093436886E-05"
+        ixz="-2.6176547765478E-09"
+        iyy="6.06289095751981E-05"
+        iyz="1.98147201479972E-08"
+        izz="5.17068985113258E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/FL0_L.dae" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/FL0_L.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FL0_joint"
+    type="revolute">
+    <origin
+      xyz="0.11489 0.0450228610428015 -0.00285738821891667"
+      rpy="0 0 0" />
+    <parent
+      link="trunk" />
+    <child
+      link="FL0_L" />
+    <axis
+      xyz="-1 0 0" />
+    <limit
+      lower="-0.5"
+      upper="0.5"
+      effort="10"
+      velocity="20" />
+  </joint>
+  <link
+    name="FL1_L">
+    <inertial>
+      <origin
+        xyz="0.0189739874448109 -0.0432357801745633 4.744251125232E-05"
+        rpy="0 0 0" />
+      <mass
+        value="0.147036474419305" />
+      <inertia
+        ixx="0.000133483971687751"
+        ixy="-6.79485014283331E-08"
+        ixz="3.90908292015906E-09"
+        iyy="3.32834866599296E-05"
+        iyz="-1.25815295249203E-07"
+        izz="0.000107067285096903" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/FL1_L.dae" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/FL1_L.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FL1_joint"
+    type="revolute">
+    <origin
+      xyz="0.0383115600024335 0.0337642858358354 2.72327329419678E-05"
+      rpy="1.5707963267949 -0.00080655421440922 1.5707963267949" />
+    <parent
+      link="FL0_L" />
+    <child
+      link="FL1_L" />
+    <axis
+      xyz="1 0 0" />
+    <limit
+      lower="-1.0471975512" upper="4.18879020479"
+      effort="10"
+      velocity="20" />
+  </joint>
+  <link
+    name="FL2_L">
+    <inertial>
+      <origin
+        xyz="0.0146858178913539 -0.0486364301797941 0.0244931946576688"
+        rpy="0 0 0" />
+      <mass
+        value="0.0403003045564694" />
+      <inertia
+        ixx="2.10069164597541E-05"
+        ixy="9.28864335602731E-11"
+        ixz="-8.24120725186376E-09"
+        iyy="1.06352788543937E-05"
+        iyz="-2.03556980144343E-08"
+        izz="1.20844285182631E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/FL2_L.dae" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../meshes/FL2_L.dae" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FL2_joint"
+    type="revolute">
+    <origin
+      xyz="0.036 -0.119999999896425 0"
+      rpy="0 0 0" />
+    <parent
+      link="FL1_L" />
+    <child
+      link="FL2_L" />
+    <axis
+      xyz="-1 0 0" />
+    <limit
+      upper="2.69653369433" lower="0.916297857297"
+      effort="10"
+      velocity="20" />
+  </joint>
+  <joint name="FL_foot_fixed" type="fixed" dont_collapse="true">
+    <origin rpy="0 0 0" xyz="0.013 -0.133 0.042"/>
+    <parent link="FL2_L"/>
+    <child link="FL_foot"/>
+  </joint>
+  <link name="FL_foot">
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry>
+        <sphere radius="0.020"/>
+      </geometry>
+      <material name="orange"/>
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry>
+        <sphere radius="0.020"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="0.06"/>
+      <inertia ixx="9.6e-06" ixy="0.0" ixz="0.0" iyy="9.6e-06" iyz="0.0" izz="9.6e-06"/>
+    </inertial>
+  </link>
+</robot>
